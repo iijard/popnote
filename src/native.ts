@@ -35,6 +35,7 @@ type NativeWindow = {
   setFullScreen?(value: boolean): void;
   isFullScreenable?(): boolean;
   moveTop?(): void;
+  setIgnoreMouseEvents?(ignore: boolean, options?: { forward?: boolean }): void;
 };
 
 type NativeImage = { resize?(options: { width: number; height: number; quality?: string }): NativeImage };
@@ -55,7 +56,11 @@ type Remote = {
     unregister?(accelerator: string): void;
     isRegistered?(accelerator: string): boolean;
   };
-  screen?: { getDisplayMatching?(area: Rectangle): { workArea: Rectangle } };
+  screen?: {
+    getDisplayMatching?(area: Rectangle): { id?: number; workArea: Rectangle };
+    getCursorScreenPoint?(): { x: number; y: number };
+    getDisplayNearestPoint?(point: { x: number; y: number }): { id?: number; workArea: Rectangle };
+  };
   process?: { env?: Record<string, string | undefined> };
   app?: { focus?(options: { steal: boolean }): void };
   nativeTheme?: { shouldUseDarkColorsForSystemUI?: boolean };
@@ -82,6 +87,8 @@ export const MINIMUM_WINDOW = { width: 340, height: 160 };
 const REHOME_DELAY_MS = 120;
 /** After a window is shown, its page keeps reporting not showing for about a second. */
 const SHOWN_SETTLE_MS = 1800;
+/** How long a window must stay out of focus before auto-hide hides it. Long enough for a tray click to land first. */
+const AUTO_HIDE_DELAY_MS = 500;
 
 // 64 x 64 notepad-and-pencil icons (shrunk to 16): dark and light for the taskbar theme (dark also serves as the macOS template image), gray when unknown.
 const png = (data: string) => `data:image/png;base64,${data}`;
@@ -107,6 +114,7 @@ export class PopNoteNative {
   private disabled = new Set<string>();
   private trayIcon: NativeTray | null = null;
   private trayMenu: (() => unknown) | null = null;
+  private cancelAutoHide?: () => void;
 
   constructor(private pinFallbackLevel?: "pop-up-menu") {
     const loaders: Array<() => unknown> = [
@@ -237,6 +245,7 @@ export class PopNoteNative {
     this.binding++;
     this.stopBounds?.();
     this.stopBounds = undefined;
+    this.cancelAutoHide = undefined;
     const changes = [...this.changes.entries()].reverse();
     this.changes.clear();
     for (const [feature, change] of changes) {
@@ -481,6 +490,96 @@ export class PopNoteNative {
         }
       }, Math.min(1, Math.max(0.3, value)));
     }) ?? false;
+  }
+
+  /**
+   * Click-through: mouse clicks pass through the window to whatever is under it. Electron has no getter for this, so the state is
+   * not read back; release() turns it off again. Returns false when it could not be applied.
+   */
+  clickThrough(value: boolean): boolean {
+    return this.attempt("Click-through", () => {
+      const window = this.liveWindow();
+      if (!window) return false;
+      need(window, "setIgnoreMouseEvents");
+      // Record the undo before the call: a throwing native call may have applied its value.
+      this.changes.set("Click-through", { undo: () => { if (!window.isDestroyed()) window.setIgnoreMouseEvents?.(false); } });
+      if (value) window.setIgnoreMouseEvents(true, { forward: true });
+      else window.setIgnoreMouseEvents(false);
+      return true;
+    }) ?? false;
+  }
+
+  /**
+   * Hides the window once it has lost focus for a moment. It only starts watching after the window has been focused, so a window
+   * that was shown without focus is not hidden at once. Replaces any earlier watch; `enabled` false only stops watching.
+   */
+  autoHide(enabled: boolean): void {
+    this.cancelAutoHide?.();
+    this.cancelAutoHide = undefined;
+    try { this.changes.get("Auto-hide")?.undo(); } catch { /* The old listeners are gone with the window. */ }
+    this.changes.delete("Auto-hide");
+    if (!enabled) return;
+    this.attempt("Auto-hide", () => {
+      const target = this.liveWindow();
+      if (!target) return;
+      needAll(target, ["on", "removeListener", "isFocused", "isVisible", "hide", "showInactive"]);
+      const binding = this.binding;
+      let armed = target.isFocused();
+      let timer: number | undefined;
+      const stopTimer = () => { if (timer !== undefined) { window.clearTimeout(timer); timer = undefined; } };
+      const focused = () => { armed = true; stopTimer(); };
+      const blurred = () => {
+        if (!armed) return;
+        stopTimer();
+        timer = window.setTimeout(() => {
+          timer = undefined;
+          this.attempt("Auto-hide", () => {
+            if (binding !== this.binding || this.liveWindow() !== target) return;
+            if (target.isFocused() || !target.isVisible()) return;
+            armed = false;
+            this.change("Window visibility", target, () => target.isVisible(),
+              (before) => { if (before) target.showInactive(); else target.hide(); }, false);
+          });
+        }, AUTO_HIDE_DELAY_MS);
+      };
+      target.on("focus", focused);
+      target.on("blur", blurred);
+      this.cancelAutoHide = stopTimer;
+      this.changes.set("Auto-hide", { undo: () => {
+        stopTimer();
+        if (target.isDestroyed()) return;
+        target.removeListener("focus", focused);
+        target.removeListener("blur", blurred);
+      } });
+    });
+  }
+
+  /** A tray click is about to show or hide the window: a pending auto-hide must not race it. */
+  holdAutoHide(): void {
+    this.cancelAutoHide?.();
+  }
+
+  /** The display under the mouse and its usable area, or undefined when the host cannot say. */
+  displayAtCursor(): { key: string; workArea: Rectangle } | undefined {
+    return this.attempt("Display lookup", () => {
+      const screen = this.api.screen;
+      need(screen, "getCursorScreenPoint");
+      need(screen, "getDisplayNearestPoint");
+      const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      return Number.isFinite(display?.id) ? { key: String(display.id), workArea: display.workArea } : undefined;
+    });
+  }
+
+  /** The key of the display that holds most of `bounds`, or undefined when the host cannot say. */
+  displayOf(bounds: WindowBounds): string | undefined {
+    const { x, y, width, height } = bounds;
+    if (x === undefined || y === undefined) return undefined;
+    return this.attempt("Display lookup", () => {
+      const screen = this.api.screen;
+      need(screen, "getDisplayMatching");
+      const display = screen.getDisplayMatching({ x, y, width, height });
+      return Number.isFinite(display?.id) ? String(display.id) : undefined;
+    });
   }
 
   allSpaces(enabled: boolean): void {

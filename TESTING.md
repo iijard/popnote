@@ -912,6 +912,19 @@ In a 340 x 180 window Obsidian's "More options" menu used to land on top of its 
 again to close it. PopNote now moves such a menu just below the button and lets it scroll. Checked in the test vault: the menu
 sits below the button, the second press closes it, and in a large window the menu is left where Obsidian puts it.
 
+## 2026-12-05: click-through, auto-hide, scratch note, per-monitor position (Windows 11, Obsidian 1.15.1, test vault)
+
+Checked with the real global shortcut and the Obsidian CLI against the test vault. Single monitor.
+
+- Click-through: the window's WS_EX_TRANSPARENT flag was set by the command and cleared by the second run (read with GetWindowLong).
+  Closing or disabling PopNote clears it. Not tried by hand: clicking through to another app, or on macOS and Linux.
+- Hide when I click elsewhere: with the window focused, bringing the desktop shell to the front hid it within a second; the
+  shortcut brought it back with focus. Turning the setting off removed the blur and focus listeners. Not tried: a physical tray
+  click while the setting is on (a tray click cancels a pending auto-hide first).
+- Scratch note: created on first use, shown in the window, cursor placed at the end of existing text (line 2, column 11 of two lines).
+- Remember position per monitor: unit tests only (two mock displays). This machine has one monitor, so real multi-monitor
+  behavior is unconfirmed on Windows and macOS.
+
 ## 2026-11-18: Windows, showing on the current desktop (real shortcut, Obsidian 1.15.1, test vault)
 
 Found by logging the desktop and every Obsidian window while pressing the real global shortcut. Windows 11 with five desktops.

@@ -67,6 +67,8 @@ function host(initial = {}, options = {}) {
         isVisible: () => win.visible, isMinimized: () => false, isFocused: () => win.focused,
         show() { win.visible = true; }, showInactive() { win.visible = true; }, hide() { win.visible = false; },
         restore() {}, focus() { win.focused = true; },
+        ignoreMouse: false, ignoreOptions: undefined,
+        setIgnoreMouseEvents(value, opts) { if (options.noClickThrough) throw Error("not supported"); win.ignoreMouse = value; win.ignoreOptions = opts; },
         getNormalBounds: () => win.bounds, setBounds: value => { win.bounds = value; },
         pinned: false, isAlwaysOnTop: () => win.pinned, setAlwaysOnTop: value => { win.pinned = value; },
         setOpacity: value => { win.alpha = value; }, getOpacity: () => win.alpha,
@@ -132,7 +134,11 @@ function host(initial = {}, options = {}) {
   const settingTabs = [];
   const files = new Map([[file.path, file]]);
   const newTabCommand = { checkCallback: () => true };
-  const app = { workspace, commands: { findCommand: () => newTabCommand }, vault: { getName: () => "test_vault", getAbstractFileByPath: path => files.get(path) ?? null, getMarkdownFiles: () => [...files.values()] } };
+  const created = [], folders = new Set();
+  const app = { workspace, commands: { findCommand: () => newTabCommand }, vault: { getName: () => "test_vault",
+    getAbstractFileByPath: path => files.get(path) ?? (folders.has(path) ? { path } : null), getMarkdownFiles: () => [...files.values()],
+    createFolder: async path => { folders.add(path); },
+    create: async path => { const made = new TFile(path); files.set(path, made); created.push(path); return made; } } };
   class Plugin {
     constructor() { this.app = app; }
     loadData = async () => structuredClone(disk);
@@ -174,7 +180,11 @@ function host(initial = {}, options = {}) {
   const remote = {
     process: { pid: 123 }, BrowserWindow: { getAllWindows: () => windows },
     ...(options.tray === false ? {} : { Tray, nativeImage, Menu, nativeTheme: { shouldUseDarkColorsForSystemUI: options.darkTaskbar } }),
-    screen: { getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 2000, height: 1200 } }) },
+    screen: options.displays ? {
+      getDisplayMatching: area => options.displays.find(d => area.x >= d.workArea.x && area.x < d.workArea.x + d.workArea.width) ?? options.displays[0],
+      getCursorScreenPoint: () => options.cursor,
+      getDisplayNearestPoint: point => options.displays.find(d => point.x >= d.workArea.x && point.x < d.workArea.x + d.workArea.width) ?? options.displays[0],
+    } : { getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 2000, height: 1200 } }) },
     globalShortcut: {
       register: (key, callback) => { if (options.refuse?.(key) || keys.has(key)) return false; keys.set(key, callback); return true; },
       unregister: key => keys.delete(key),
@@ -187,6 +197,7 @@ function host(initial = {}, options = {}) {
     require: name => {
       if (name === "obsidian") return {
         Plugin, PluginSettingTab: class {}, Setting, TFile, WorkspaceWindow, apiVersion: "1.15.0",
+        normalizePath: path => path.replace(/\/+/g, "/").replace(/^\/|\/$/g, ""),
         Notice: class { constructor(message) { notices.push(message); } },
         Platform: { isDesktop: options.desktop !== false, isMacOS: options.macOS === true, isLinux: options.linux === true, isWin: options.windows === true },
       };
@@ -209,7 +220,7 @@ function host(initial = {}, options = {}) {
     await pending;
   };
   return {
-    plugin, settingTabs, writes, logs, notices, commands, keys, windows, opened, files, storage, sliders, toggles, leaves, trays,
+    plugin, settingTabs, writes, logs, notices, commands, keys, windows, opened, files, storage, created, folders, sliders, toggles, leaves, trays,
     async enableAgain() { const next = new module.exports.default(); await next.onload(); return next; },
     mix(leaf = leaves[0]) {
       const ordinary = { id: `ordinary-${leaves.length}`, getContainer: () => leaf.getContainer(),
@@ -328,7 +339,7 @@ test("settings are searchable on new Obsidian and still render on older versions
   const row = () => { const calls = []; const chain = new Proxy({}, { get: (_, name) => (...args) => { calls.push(name); for (const arg of args) if (typeof arg === "function") arg(chain); return chain; } }); return { chain, calls }; };
   const win = host(settings, { windows: true }); await win.plugin.onload();
   const items = win.settingTabs[0].getSettingDefinitions();
-  assert.deepEqual([...items.map(item => item.name)], ["How it works", "Global shortcut", "Show on all desktops", "Tray icon", "Windows tip"]);
+  assert.deepEqual([...items.map(item => item.name)], ["How it works", "Global shortcut", "Show on all desktops", "Tray icon", "Click-through", "Hide when I click elsewhere", "Remember position per monitor", "Scratch note", "Windows tip"]);
   assert.ok(items.filter(item => item.render).length >= 3 && items.every(item => typeof item.desc === "string"));
   const { chain, calls } = row(); items.find(item => item.name === "Tray icon").render(chain);
   assert.ok(calls.includes("addToggle"));
@@ -460,6 +471,7 @@ test("Obsidian quit waits for a changed bounds save already in flight", async ()
 });
 
 
+const newDefaults = { clickThrough: false, autoHide: false, perMonitor: false, scratchPath: "PopNote scratch.md", boundsByDisplay: {} };
 const guardedSettings = { ...settings, opacity: 0.4 };
 
 test("mixed tabs release controls/native effects before shortcut, callbacks or serialization can act", async () => {
@@ -480,7 +492,7 @@ test("mixed tabs release controls/native effects before shortcut, callbacks or s
   assert.equal(h.windows[1].alpha, 0.4);
   h.sliders[0](0.9); h.toggles[0](false); staleBounds(); h.tick(); await settle();
   assert.equal(h.windows[1].alpha, 0.4); assert.equal(oldWindow.alpha, 1);
-  assert.deepEqual(h.disk(), { ...guardedSettings, pinned: true, allSpaces: false, tray: false, helpShown: false });
+  assert.deepEqual(h.disk(), { ...guardedSettings, pinned: true, allSpaces: false, tray: false, helpShown: false, ...newDefaults });
   assert.equal(h.writes.length, 1, "only the remembered pin was saved");
   h.plugin.onunload(); await settle();
   assert.equal(owned.detaches, 0); assert.equal(oldWindow.destroyed, false);
@@ -721,7 +733,7 @@ test("tray icon: theme-matched icons, and a right-click menu built fresh with sh
   const h = host({ ...settings, tray: true }); h.files.set("notes/B.md", new TFile("notes/B.md"));
   await h.plugin.onload();
   const items = rightClick(h);
-  assert.deepEqual(labels(items), ["Show or hide PopNote", "Keep on top", "Opacity", "separator", "Find note…", "Switch note"]);
+  assert.deepEqual(labels(items), ["Show or hide PopNote", "Keep on top", "Opacity", "separator", "Find note…", "Switch note", "separator", "Scratch note", "Click through"]);
   assert.equal(items[1].type, "checkbox"); assert.equal(items[1].checked, false);
   assert.deepEqual(labels(items[2].submenu), ["100%", "80%", "60%", "40%", "separator", "Slider…"]);
   assert.deepEqual([...items[2].submenu].slice(0, 4).map(item => item.checked), [false, false, true, false], "saved opacity 0.6 is ticked");
@@ -828,4 +840,115 @@ test("tray: Find note and Slider bring the window up with that panel open and fo
   assert.equal(d.label(root, "Window opacity").getAttribute("aria-expanded"), "true");
   assert.equal(picker.getAttribute("aria-expanded"), "false", "only one panel is open");
   assert.equal(d.document.activeElement, d.label(root, "Opacity"));
+});
+
+test("click-through is applied each time the window opens, toggled by the command and the tray, and remembered", async () => {
+  const h = host({ ...settings, clickThrough: true }); await h.plugin.onload();
+  h.keys.get(settings.shortcut)(); await settle();
+  assert.equal(h.windows[0].ignoreMouse, true); assert.deepEqual(structuredClone(h.windows[0].ignoreOptions), { forward: true });
+  assert.ok(h.notices.some(message => message.includes("click-through")), "says how to turn it off");
+  h.commands.get("toggle-click-through")(); await settle();
+  assert.equal(h.windows[0].ignoreMouse, false); assert.equal(h.disk().clickThrough, false);
+  h.plugin.setTray(true);
+  assert.equal(labels(rightClick(h)).includes("Click through"), true);
+  rightClick(h).find(item => item.label === "Click through").click(); await settle();
+  assert.equal(h.windows[0].ignoreMouse, true); assert.equal(h.disk().clickThrough, true);
+  assert.equal(rightClick(h).find(item => item.label === "Click through").checked, true);
+  h.plugin.onunload(); await settle();
+  assert.equal(h.windows[0].ignoreMouse, false, "closing PopNote never leaves a window that ignores the mouse");
+});
+
+test("click-through that the host refuses is switched off with a notice and the window still works", async () => {
+  const h = host({ ...settings, clickThrough: true }, { noClickThrough: true }); await h.plugin.onload();
+  h.keys.get(settings.shortcut)(); await settle();
+  assert.equal(h.windows.length, 1); assert.equal(h.windows[0].ignoreMouse, false);
+  assert.ok(h.notices.some(message => message.includes("Click-through disabled")));
+  assert.equal(h.disk().clickThrough, false, "the refused setting is not kept");
+  h.commands.get("toggle-click-through")(); await settle();
+  assert.ok(h.notices.some(message => message.includes("unavailable")));
+});
+
+test("auto-hide hides the window after it loses focus, but not before it was focused or when focus returns", async () => {
+  const h = host({ ...settings, autoHide: true }); await h.plugin.onload();
+  h.keys.get(settings.shortcut)(); await settle();
+  const [win] = h.windows;
+  win.focused = false; win.emit("blur"); h.tick(); await settle();
+  assert.equal(win.visible, false, "hidden after losing focus");
+  h.keys.get(settings.shortcut)(); await settle();
+  assert.equal(win.visible, true);
+  win.focused = false; win.emit("blur");
+  win.focused = true; win.emit("focus"); h.tick(); await settle();
+  assert.equal(win.visible, true, "focus came back before the delay ran out");
+  win.focused = false; win.emit("blur"); win.focused = true; h.tick(); await settle();
+  assert.equal(win.visible, true, "focused again by the time it checks");
+  h.plugin.onunload(); await settle();
+  assert.equal(win.listeners.has("blur"), false, "the listeners are removed");
+});
+
+test("auto-hide does nothing for a window that was never focused, and turning it off stops it", async () => {
+  const h = host({ ...settings, autoHide: true }); await h.plugin.onload();
+  h.keys.get(settings.shortcut)(); await settle();
+  const [win] = h.windows;
+  win.listeners.get("focus")?.(); h.plugin.setAutoHide(false);
+  assert.equal(win.listeners.has("blur"), false);
+  win.focused = false; win.emit("blur"); h.tick(); await settle();
+  assert.equal(win.visible, true);
+  assert.equal(h.disk().autoHide, false);
+  h.plugin.setAutoHide(true);
+  assert.equal(win.listeners.has("blur"), true);
+  h.plugin.onunload(); await settle();
+  const never = host({ ...settings, autoHide: true }); await never.plugin.onload();
+  never.keys.get(settings.shortcut)(); await settle();
+  const second = never.windows[0]; second.focused = false;
+  second.emit("blur"); never.tick(); await settle();
+  assert.equal(second.visible, false, "a window that opened focused still auto-hides");
+});
+
+test("a tray click cancels a pending auto-hide so the window is not shown again by the same click", async () => {
+  const h = host({ ...settings, autoHide: true, tray: true }); await h.plugin.onload();
+  h.keys.get(settings.shortcut)(); await settle();
+  const [win] = h.windows;
+  win.focused = false; win.emit("blur");
+  h.trays[0].handlers.get("click")(); await settle(); h.tick(); await settle();
+  assert.equal(win.visible, false, "the click hid it once");
+});
+
+test("the scratch note is created on first use, shown with the cursor at its end, and reused", async () => {
+  const h = host({ ...settings, scratchPath: "Inbox/Scratch" }); await h.plugin.onload();
+  h.commands.get("show-scratch-note")(); await settle(); await settle();
+  assert.deepEqual([...h.created], ["Inbox/Scratch.md"]); assert.deepEqual([...h.folders], ["Inbox"]);
+  assert.deepEqual(h.opened, ["Inbox/Scratch.md"]); assert.equal(h.disk().notePath, "Inbox/Scratch.md");
+  assert.equal(h.windows.length, 1);
+  h.commands.get("show-scratch-note")(); await settle(); await settle();
+  assert.deepEqual([...h.created], ["Inbox/Scratch.md"], "not created twice"); assert.equal(h.windows.length, 1);
+  h.plugin.setScratchPath("   "); await settle();
+  assert.equal(h.disk().scratchPath, "PopNote scratch.md", "an empty path falls back to the default");
+});
+
+test("per-monitor placement opens on the monitor under the mouse, where it was last left there, and is off by default", async () => {
+  const left = { id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }, right = { id: 2, workArea: { x: 1920, y: 0, width: 1920, height: 1080 } };
+  const saved = { ...settings, windowBounds: { x: 100, y: 120, width: 500, height: 450 } };
+  const off = host(saved, { displays: [left, right], cursor: { x: 2500, y: 300 } }); await off.plugin.onload();
+  off.keys.get(settings.shortcut)(); await settle();
+  assert.deepEqual(structuredClone(off.windows[0].bounds), saved.windowBounds, "unchanged unless the setting is on");
+  const centered = host({ ...saved, perMonitor: true }, { displays: [left, right], cursor: { x: 2500, y: 300 } }); await centered.plugin.onload();
+  centered.keys.get(settings.shortcut)(); await settle();
+  assert.deepEqual(structuredClone(centered.windows[0].bounds), { x: 1920 + 710, y: 315, width: 500, height: 450 }, "centered on the other monitor at the same size");
+  const known = host({ ...saved, perMonitor: true, boundsByDisplay: { 2: { x: 2000, y: 40, width: 420, height: 380 } } },
+    { displays: [left, right], cursor: { x: 2500, y: 300 } }); await known.plugin.onload();
+  known.keys.get(settings.shortcut)(); await settle();
+  assert.deepEqual(structuredClone(known.windows[0].bounds), { x: 2000, y: 40, width: 420, height: 380 }, "where it was last left on that monitor");
+  const noScreen = host({ ...saved, perMonitor: true }); await noScreen.plugin.onload();
+  noScreen.keys.get(settings.shortcut)(); await settle();
+  assert.deepEqual(structuredClone(noScreen.windows[0].bounds), saved.windowBounds, "without display lookup it falls back to the last position");
+});
+
+test("moving the window to another monitor files its position under that monitor", async () => {
+  const left = { id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }, right = { id: 2, workArea: { x: 1920, y: 0, width: 1920, height: 1080 } };
+  const h = host({ ...settings, perMonitor: true }, { displays: [left, right], cursor: { x: 100, y: 100 } }); await h.plugin.onload();
+  h.keys.get(settings.shortcut)(); await settle();
+  const [win] = h.windows; win.bounds = { x: 2100, y: 200, width: 450, height: 350 }; win.emit("move"); h.tick(); await settle();
+  assert.deepEqual(structuredClone(h.disk().boundsByDisplay[2]), { x: 2100, y: 200, width: 450, height: 350 });
+  h.plugin.setPerMonitor(false); win.bounds = { x: 10, y: 10, width: 450, height: 350 }; win.emit("move"); h.tick(); await settle();
+  assert.equal(h.disk().boundsByDisplay[1], undefined, "nothing is filed while the setting is off");
 });

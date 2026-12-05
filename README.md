@@ -19,7 +19,7 @@ your theme and fonts. Desktop only.
 From Obsidian: **Settings → Community plugins → Browse**, search for **PopNote**, then **Install** and **Enable**.
 
 To install by hand, download `main.js`, `manifest.json` and `styles.css` from the
-[latest release](https://github.com/iijarrett/popnote/releases/latest), copy them into `.obsidian/plugins/popnote/` in your
+[latest release](https://github.com/iijard/popnote/releases/latest), copy them into `.obsidian/plugins/popnote/` in your
 vault, restart Obsidian and enable **PopNote** under **Community plugins**.
 
 Requires Obsidian 1.5.12 or newer on desktop.
@@ -43,6 +43,12 @@ Enter. You can also run **PopNote: Use current note** to switch to the note you 
 - **Tray or menu-bar icon (optional).** A click shows or hides PopNote. A right-click opens a menu: show or hide,
   **Keep on top**, **Opacity** (presets or **Slider…**), **Find note…** and **Switch note** (your five most recent).
 - **Follows you across desktops (Windows).** If PopNote was left on another virtual desktop, the shortcut or tray icon brings it to the one you are on.
+- **Click-through (optional).** Mouse clicks pass through the window to whatever is under it, so you can read a faded note and
+  keep working. Turn it on in the settings, from the tray menu or with **PopNote: Toggle click-through**.
+- **Hide when you click elsewhere (optional).** PopNote hides itself a moment after it loses focus. The shortcut brings it back.
+- **Scratch note.** **PopNote: Show scratch note** (also in the tray menu) opens a note of your choice with the cursor at the
+  end, ready to type. It is created the first time.
+- **Remembers each monitor (optional).** PopNote opens on the monitor your mouse is on, where you last left it on that monitor.
 - **Fits any theme.** It uses your theme's colors and fonts, with nothing to set up.
 - **Works at small sizes.** The window can shrink to 340 × 160 and keeps a place to grab it.
 
@@ -62,11 +68,17 @@ On macOS:
 - **Global shortcut.** Write it without spaces, for example `Ctrl+Alt+P`. Use `Super` for the Windows key (`Super+Q`) and
   `Command` on a Mac. Spellings such as `Win + Q` can fail. A refused shortcut keeps the previous one.
 - **Show on all desktops.** macOS Spaces and similar. Applies the next time PopNote opens.
+- **Click-through.** Mouse clicks pass through the window. Off by default. To turn it off again use the tray menu or
+  **PopNote: Toggle click-through**; the window itself cannot be clicked while it is on. It works on Windows and macOS, and
+  on Linux under X11. Wayland compositors may ignore it.
+- **Hide when I click elsewhere.** Off by default.
+- **Remember position per monitor.** Off by default. Applies the next time PopNote opens.
+- **Scratch note.** The path of the note that **PopNote: Show scratch note** opens. Default `PopNote scratch.md`.
 - **Tray icon.** Off by default. Windows may place a new icon behind the **^** in the taskbar. Drag it out to keep it
   visible. Some Linux desktops have no tray.
 
-Commands you can give hotkeys in **Settings → Hotkeys**: **PopNote: Toggle window**, **PopNote: Use current note** and
-**PopNote: Show controls**.
+Commands you can give hotkeys in **Settings → Hotkeys**: **PopNote: Toggle window**, **PopNote: Use current note**,
+**PopNote: Show scratch note**, **PopNote: Toggle click-through** and **PopNote: Show controls**.
 
 ## Platforms
 
@@ -93,7 +105,7 @@ PopNote makes no network requests and collects nothing. Settings are saved in th
 
 ## Support
 
-Found a problem or have an idea? [Open an issue](https://github.com/iijarrett/popnote/issues). Please say which system
+Found a problem or have an idea? [Open an issue](https://github.com/iijard/popnote/issues). Please say which system
 and Obsidian version you use.
 
 ## Build

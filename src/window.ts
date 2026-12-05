@@ -224,12 +224,17 @@ export class PopNoteWindow {
   }
 
   /** Puts the typing cursor in the note of the window's current tab, so typing works as soon as it is shown. */
-  focusEditor(): void {
+  focusEditor(toEnd = false): void {
     if (!this.isOpen()) return;
     const group = this.tabGroup;
     const leaf = group?.children[group.currentTab] ?? this.leaf!;
     try {
-      const editor = (leaf.view as { editor?: { focus?: () => void } }).editor;
+      const editor = (leaf.view as { editor?: { focus?: () => void; lastLine?: () => number; getLine?: (line: number) => string;
+        setCursor?: (position: { line: number; ch: number }) => void } }).editor;
+      if (toEnd && typeof editor?.lastLine === "function" && typeof editor.getLine === "function" && typeof editor.setCursor === "function") {
+        const line = editor.lastLine();
+        editor.setCursor({ line, ch: editor.getLine(line).length });
+      }
       if (typeof editor?.focus === "function") editor.focus();
       else this.app.workspace.setActiveLeaf(leaf, { focus: true });
     } catch { /* Focus is a convenience; the window is already shown. */ }

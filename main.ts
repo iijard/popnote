@@ -1,9 +1,21 @@
-import { Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, type SettingDefinition, type SettingDefinitionItem } from "obsidian";
+import { Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, normalizePath, type SettingDefinition, type SettingDefinitionItem } from "obsidian";
 import { PopNoteNative, type TrayItem, type WindowBounds } from "./src/native";
 import { rankNotes } from "./src/notes";
 import { OverlayControls } from "./src/overlay";
 import { PopNoteWindow } from "./src/window";
 import { WorkspaceCompatibility } from "./src/workspace-compat";
+
+const DEFAULT_SCRATCH = "PopNote scratch.md";
+const MAX_DISPLAYS = 8;
+const CLICK_THROUGH_HINT = "PopNote is click-through, so clicks pass through it. To turn it off, use the tray menu or run the command \"PopNote: Toggle click-through\".";
+
+function readBounds(value: unknown): WindowBounds | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { x, y, width, height } = value as Record<string, unknown>;
+  const finite = (part: unknown): part is number => typeof part === "number" && Number.isFinite(part);
+  if (!finite(width) || !finite(height) || width <= 0 || height <= 0) return undefined;
+  return finite(x) && finite(y) ? { x, y, width, height } : { width, height };
+}
 
 export default class PopNotePlugin extends Plugin {
   private native: PopNoteNative | null = null;
@@ -28,6 +40,11 @@ export default class PopNotePlugin extends Plugin {
   private allSpaces = false;
   private tray = false;
   private helpShown = false;
+  private clickThrough = false;
+  private autoHide = false;
+  private perMonitor = false;
+  private scratchPath = DEFAULT_SCRATCH;
+  private boundsByDisplay: Record<string, WindowBounds> = {};
 
   async onload(): Promise<void> {
     if (!Platform.isDesktop) return;
@@ -94,6 +111,20 @@ export default class PopNotePlugin extends Plugin {
       callback: () => { void this.toggle("command"); },
     });
     this.addCommand({
+      id: "toggle-click-through",
+      name: "Toggle click-through",
+      callback: () => {
+        const next = !this.clickThrough;
+        if (this.setClickThrough(next)) new Notice(next ? "PopNote: click-through on." : "PopNote: click-through off.");
+        else new Notice("PopNote: click-through is unavailable here.");
+      },
+    });
+    this.addCommand({
+      id: "show-scratch-note",
+      name: "Show scratch note",
+      callback: () => { void this.showScratch(); },
+    });
+    this.addCommand({
       id: "show-controls",
       name: "Show controls",
       callback: () => { this.overlay?.recover(true); },
@@ -108,11 +139,22 @@ export default class PopNotePlugin extends Plugin {
       if (typeof data !== "object" || data === null || Array.isArray(data)) return;
       const stored = data as Record<string, unknown>;
       this.storedData = stored;
-      const { windowBounds, opacity, notePath, shortcut, pinned, allSpaces, tray, helpShown } = stored;
+      const { windowBounds, opacity, notePath, shortcut, pinned, allSpaces, tray, helpShown,
+        clickThrough, autoHide, perMonitor, scratchPath, boundsByDisplay } = stored;
       if (typeof pinned === "boolean") this.pinned = pinned;
       if (typeof allSpaces === "boolean") this.allSpaces = allSpaces;
       this.tray = tray === true;
       this.helpShown = helpShown === true;
+      this.clickThrough = clickThrough === true;
+      this.autoHide = autoHide === true;
+      this.perMonitor = perMonitor === true;
+      if (typeof scratchPath === "string" && scratchPath.trim()) this.scratchPath = scratchPath.trim();
+      if (typeof boundsByDisplay === "object" && boundsByDisplay !== null && !Array.isArray(boundsByDisplay)) {
+        for (const [key, value] of Object.entries(boundsByDisplay as Record<string, unknown>).slice(0, MAX_DISPLAYS)) {
+          const kept = readBounds(value);
+          if (kept) this.boundsByDisplay[key] = kept;
+        }
+      }
       if (typeof notePath === "string" && notePath.trim()) this.notePath = notePath;
       if (typeof shortcut === "string" && shortcut.trim()) {
         this.savedShortcut = shortcut.trim();
@@ -121,13 +163,7 @@ export default class PopNotePlugin extends Plugin {
       if (typeof opacity === "number" && Number.isFinite(opacity)) {
         this.opacity = Math.min(1, Math.max(0.3, opacity));
       }
-      if (typeof windowBounds === "object" && windowBounds !== null) {
-        const { x, y, width, height } = windowBounds as Record<string, unknown>;
-        const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-        if (finite(width) && finite(height) && width > 0 && height > 0) {
-          this.bounds = finite(x) && finite(y) ? { x, y, width, height } : { width, height };
-        }
-      }
+      this.bounds = readBounds(windowBounds);
     } catch {
       new Notice("PopNote: saved window settings could not be read.");
     }
@@ -157,13 +193,27 @@ export default class PopNotePlugin extends Plugin {
     if (this.native.unregisterShortcut()) this.shortcutActive = false;
   }
 
+  /** With "remember position per monitor" on, files the current bounds under the display that holds the window. */
+  private rememberDisplayBounds(): void {
+    if (!this.perMonitor || !this.bounds) return;
+    const key = this.native?.displayOf(this.bounds);
+    if (!key) return;
+    delete this.boundsByDisplay[key];
+    this.boundsByDisplay[key] = this.bounds;
+    const keys = Object.keys(this.boundsByDisplay);
+    for (const old of keys.slice(0, Math.max(0, keys.length - MAX_DISPLAYS))) delete this.boundsByDisplay[old];
+  }
+
   private queueSave(): void {
     window.clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
+    this.rememberDisplayBounds();
     const snapshot = {
       ...this.storedData, notePath: this.notePath, shortcut: this.savedShortcut,
       windowBounds: this.bounds, opacity: this.opacity, pinned: this.pinned,
       allSpaces: this.allSpaces, tray: this.tray, helpShown: this.helpShown,
+      clickThrough: this.clickThrough, autoHide: this.autoHide, perMonitor: this.perMonitor,
+      scratchPath: this.scratchPath, boundsByDisplay: this.boundsByDisplay,
     };
     this.pendingSaves++;
     this.saveQueue = this.saveQueue.then(async () => {
@@ -198,8 +248,36 @@ export default class PopNotePlugin extends Plugin {
     return this.shortcut;
   }
 
-  settingsSnapshot(): { allSpaces: boolean; tray: boolean } {
-    return { allSpaces: this.allSpaces, tray: this.tray };
+  settingsSnapshot(): { allSpaces: boolean; tray: boolean; clickThrough: boolean; autoHide: boolean; perMonitor: boolean; scratchPath: string } {
+    return { allSpaces: this.allSpaces, tray: this.tray, clickThrough: this.clickThrough, autoHide: this.autoHide,
+      perMonitor: this.perMonitor, scratchPath: this.scratchPath };
+  }
+
+  /** Click-through lets mouse clicks pass through the window. It is remembered and applied each time the window opens. */
+  setClickThrough(value: boolean): boolean {
+    if (this.popout?.isOpen() && !this.native?.clickThrough(value)) return false;
+    this.clickThrough = value;
+    this.queueSave();
+    this.native?.refreshTrayMenu();
+    if (value) new Notice(CLICK_THROUGH_HINT, 10000);
+    return true;
+  }
+
+  setAutoHide(value: boolean): void {
+    this.autoHide = value;
+    this.queueSave();
+    if (this.popout?.isOpen()) this.native?.autoHide(value);
+  }
+
+  setPerMonitor(value: boolean): void {
+    this.perMonitor = value;
+    this.queueSave();
+  }
+
+  setScratchPath(value: string): void {
+    const path = value.trim();
+    this.scratchPath = path || DEFAULT_SCRATCH;
+    this.queueSave();
   }
 
   setAllSpaces(value: boolean): void {
@@ -218,7 +296,7 @@ export default class PopNotePlugin extends Plugin {
   private applyTray(enabled: boolean): boolean {
     if (!this.native) return false;
     if (!enabled) { this.native.destroyTray(); return true; }
-    return this.native.createTray(() => { void this.toggle("tray"); }, () => this.trayItems());
+    return this.native.createTray(() => { this.native?.holdAutoHide(); void this.toggle("tray"); }, () => this.trayItems());
   }
 
   /** The right-click menu, read each time it opens so it shows current state. */
@@ -241,6 +319,9 @@ export default class PopNotePlugin extends Plugin {
       { label: "Switch note", submenu: notes.length ? notes.map((path) => ({
         label: path.replace(/\.md$/i, ""), checked: path === this.notePath, click: () => { void this.showNote(path); },
       })) : [{ label: "No notes", disabled: true }] },
+      "separator",
+      { label: "Scratch note", click: () => { void this.showScratch(); } },
+      { label: "Click through", checked: this.clickThrough, click: () => { this.setClickThrough(!this.clickThrough); } },
     ];
   }
 
@@ -300,6 +381,30 @@ export default class PopNotePlugin extends Plugin {
     return true;
   }
 
+  /** Opens the scratch note (made on first use) in the window with the cursor at its end, ready to type. */
+  private async showScratch(): Promise<void> {
+    if (this.stopped || !this.popout || this.busy) return;
+    const path = normalizePath(this.scratchPath.endsWith(".md") ? this.scratchPath : `${this.scratchPath}.md`);
+    try {
+      let file = this.app.vault.getAbstractFileByPath(path);
+      if (!file) {
+        const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+        if (folder && !this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder);
+        file = await this.app.vault.create(path, "");
+      }
+      if (!(file instanceof TFile)) {
+        new Notice(`PopNote: ${path} is not a note.`);
+        return;
+      }
+      if (!(await this.chooseNote(path))) return;
+      if (this.popout.isOpen()) this.native?.toggle("show");
+      else await this.toggle("command");
+      this.focusNote(true);
+    } catch (error) {
+      new Notice(`PopNote: could not open the scratch note: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   /** The note to show when none was ever chosen: the one in front, else the last one opened, else any. */
   private firstNote(): TFile | null {
     const active = this.app.workspace.getActiveFile();
@@ -313,6 +418,22 @@ export default class PopNotePlugin extends Plugin {
     if (!this.overlay) return;
     const label = this.popout?.noteLabel();
     if (label !== undefined) this.overlay?.setNote(label);
+  }
+
+  /**
+   * Where a new window goes. With "remember position per monitor" on, it opens on the monitor the mouse is on, where it was last
+   * left on that monitor (or centered there at the last size). Otherwise, or when the host cannot say, it is the last position.
+   */
+  private placement(): WindowBounds | undefined {
+    if (!this.bounds || !this.perMonitor) return this.bounds;
+    const display = this.native?.displayAtCursor();
+    if (!display) return this.bounds;
+    const saved = this.boundsByDisplay[display.key];
+    if (saved) return saved;
+    const { workArea } = display;
+    const width = Math.min(this.bounds.width, workArea.width);
+    const height = Math.min(this.bounds.height, workArea.height);
+    return { x: Math.round(workArea.x + (workArea.width - width) / 2), y: Math.round(workArea.y + (workArea.height - height) / 2), width, height };
   }
 
   private releaseWindowBinding(reason: string): void {
@@ -331,10 +452,10 @@ export default class PopNotePlugin extends Plugin {
   }
 
   /** Puts the typing cursor in the note after the window is shown. Obsidian moves focus just after a window comes up, so it is repeated once. */
-  private focusNote(): void {
+  private focusNote(toEnd = false): void {
     const focus = () => {
       if (this.stopped || !this.popout?.isOpen() || this.overlay?.hasOpenPanel()) return;
-      this.popout.focusEditor();
+      this.popout.focusEditor(toEnd);
     };
     focus();
     window.setTimeout(focus, 150);
@@ -397,13 +518,19 @@ export default class PopNotePlugin extends Plugin {
       if (!this.native.bind(document, allowed)) return;
       this.native.minimumSize();
       this.native.keepOutOfFullScreen();
-      if (this.bounds) this.native.restoreBounds(this.bounds);
+      const placement = this.placement();
+      if (placement) this.native.restoreBounds(placement);
       this.stopWatchingBounds = this.native.watchBounds((bounds) => {
         if (!allowed()) return;
         this.bounds = bounds;
         this.scheduleWindowSave();
       });
       this.native.allSpaces(this.allSpaces);
+      if (this.clickThrough) {
+        if (this.native.clickThrough(true)) new Notice(CLICK_THROUGH_HINT, 10000);
+        else { this.clickThrough = false; this.queueSave(); }
+      }
+      if (this.autoHide) this.native.autoHide(true);
       const pinApplied = this.native.pin(this.pinned);
       const opacityApplied = this.native.opacity(this.opacity);
       overlay.setNativeAvailability(pinApplied, opacityApplied);
@@ -474,6 +601,36 @@ class PopNoteSettings extends PluginSettingTab {
           setting.addToggle((toggle) => toggle.setValue(current.tray).onChange((value) => {
             if (!plugin.setTray(value)) toggle.setValue(!value);
           }));
+        },
+      },
+      {
+        name: "Click-through", aliases: ["mouse", "pass through"],
+        desc: "Mouse clicks pass through the window to whatever is under it, so you can read a faded note and keep working. Turn it off from the tray menu or with the command \"PopNote: Toggle click-through\".",
+        build: (setting) => {
+          setting.addToggle((toggle) => toggle.setValue(current.clickThrough).onChange((value) => {
+            if (!plugin.setClickThrough(value)) toggle.setValue(!value);
+          }));
+        },
+      },
+      {
+        name: "Hide when I click elsewhere", aliases: ["auto-hide", "blur"],
+        desc: "Hides PopNote a moment after it loses focus. Press the shortcut to bring it back.",
+        build: (setting) => {
+          setting.addToggle((toggle) => toggle.setValue(current.autoHide).onChange((value) => { plugin.setAutoHide(value); }));
+        },
+      },
+      {
+        name: "Remember position per monitor", aliases: ["multiple monitors", "displays"],
+        desc: "PopNote opens on the monitor your mouse is on, where you last left it on that monitor. Applies the next time PopNote opens.",
+        build: (setting) => {
+          setting.addToggle((toggle) => toggle.setValue(current.perMonitor).onChange((value) => { plugin.setPerMonitor(value); }));
+        },
+      },
+      {
+        name: "Scratch note", aliases: ["quick capture", "inbox"],
+        desc: "The note the command \"PopNote: Show scratch note\" opens, with the cursor at the end. It is created if it does not exist.",
+        build: (setting) => {
+          setting.addText((text) => text.setValue(current.scratchPath).onChange((value) => { plugin.setScratchPath(value); }));
         },
       },
       { name: "Windows tip", desc: WINDOWS_TIP, visible: Platform.isWin },
