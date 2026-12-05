@@ -296,7 +296,7 @@ toggle hid and restored the same native window. Both sessions kept the
 window at full opacity, so PopNote disabled the opacity control. Native
 readback alone does not establish visible stacking. Global shortcut delivery,
 pointer movement and resizing, and independent desktop sessions still need
-testing. Arch, Omarchy, Ubuntu and Debian remain unverified.
+testing. Arch (including Omarchy), Ubuntu, Fedora and Debian remain unverified.
 
 On 2026-11-15 the three plugin files in the isolated Kali QA vault (under
 `/tmp/popnote-kali-runtime.*/qa/vault/.obsidian/plugins/popnote`, a temporary
@@ -331,6 +331,17 @@ package. A build pass is not a GUI pass.
 | 3 | Linux X11 | ARM64 | Pending (unverified; as machine/package available) |
 | 3 | Linux Wayland | x64 | Pending (unverified; as machine/package available) |
 | 3 | Linux Wayland | ARM64 | Pending (unverified; as machine/package available) |
+| 3 | Arch / Omarchy (Hyprland, Wayland) | x64 | Pending (unverified) |
+| 3 | Ubuntu (GNOME) | x64 | Pending (unverified) |
+| 3 | Fedora (GNOME, Wayland) | x64 | Pending (unverified) |
+| 3 | Debian | x64 | Pending (unverified) |
+
+Target Linux distributions for PopNote are the same four as for Kestrel
+(Kestrel PHASES.md, P6.3): Arch (tested on Omarchy), Ubuntu, Fedora and Debian.
+Kestrel's packaging list (.deb, .rpm, AppImage or Flatpak, AUR) matches the ways
+Obsidian itself ships on these distributions. PopNote is a plugin, so it needs no
+package of its own, but each distribution above must be checked with the
+Obsidian package users actually install there. Nothing is verified on any of them yet.
 
 For every new run, use this template; the dated record below overrides these
 pending placeholders only for the observations it explicitly supplies:
