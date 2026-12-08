@@ -951,3 +951,20 @@ Results: with the window left on one desktop, the shortcut pressed on another de
 every time (10 runs across desktops 0 to 4). Hide on one desktop then show on another: every time (5 runs). A second press 0.8 s after showing hides
 it. A tray toggle on another desktop placed it there. Same-desktop hide and show are unchanged and instant.
 Not tried by hand: a physical tray click and a right-click menu choice; they use the same code path.
+
+## 2026-12-08: Debian 13 (GNOME on Wayland), VirtualBox VM, Obsidian 1.15.1 (.deb), PopNote 0.0.13, test vault
+
+First distro result for the Linux target list (Arch/Omarchy, Ubuntu, Fedora, Debian). Setup: VirtualBox 7.2 on Windows 11 (running on the
+Windows hypervisor), 4 CPU, 6 GB RAM, x64, VirtualBox VMSVGA graphics (the guest kernel logs that vmwgfx is on an unsupported hypervisor, so no
+real 3D). Obsidian ran as an X11 client under XWayland with --disable-gpu, driven by the Obsidian command line (tests/live scripts).
+- scenario.js: opened, pinned/unpinned saved, hidden and shown with the same window ID, every size entry overlap:false and allInView:true
+  (340 px floor held), picker and note choice as on Windows. opacity stays 1 (window opacity is not applied here, so the control is disabled).
+- tray.js: tray created with an icon; the menu has the expected entries; first click opens, second hides. Tray bounds read 0,0,0,0
+  because stock GNOME has no tray area, so the icon is not visible on this desktop.
+- shortcut.js: Control+Alt+P registered and owned by PopNote.
+- Real shortcut (Ctrl+Alt+P sent as key presses to the VM, window kept the same ID throughout): hidden, shown, hidden. This closes the
+  "second press closes it" report for this setup: the second press hides it and the third shows the same window.
+- A system dialog (GNOME keyring prompt) in front of the window stopped it taking focus and made a hide look like a show. After dismissing the
+  dialog the results above were repeatable. A window that cannot take focus on GNOME is shown, not hidden, by the shortcut.
+Not tested: native Wayland mode (Obsidian ran under XWayland), a real GPU, always-on-top as seen by the compositor (the window reports pinned,
+GNOME may ignore it), click-through, auto-hide, per-monitor position, other distributions.
