@@ -86,7 +86,7 @@ Commands you can give hotkeys in **Settings → Hotkeys**: **PopNote: Toggle win
 |---|---|
 | Windows 11 | Tested the most: Obsidian 1.15.1, plus runs on 1.5.12, 1.7.7, 1.8.10 and 1.10.6. |
 | macOS (Apple Silicon) | Tested on Obsidian 1.15.0 with the real shortcut, menu-bar icon and window input. Intel Macs are not confirmed. With a full-screen app in front, the shortcut switches to PopNote's own desktop instead of floating over that app. |
-| Linux | Checked under WSLg and in Debian 13, Ubuntu 24.04, Fedora and Arch VMs (all GNOME). Window opacity is not applied there, so that control is disabled. Tray support depends on the desktop. The global shortcut works under XWayland, not in native Wayland mode. Omarchy (Hyprland) is still to test. |
+| Linux | Checked under WSLg and in Debian 13, Ubuntu 24.04, Fedora and Arch VMs (all GNOME). Window opacity is not applied there, so that control is disabled. Tray support depends on the desktop. The global shortcut works under XWayland, not in native Wayland mode. Hyprland (on Arch, software rendering) opens and hides it with the shortcut, but tiles it like any window unless you add a floating rule; real Omarchy is untested. |
 | Mobile | Not supported. PopNote does nothing on mobile. |
 
 On Windows, if you leave PopNote on one virtual desktop and switch to another, the shortcut or tray icon brings it to the desktop you are on. To keep one window on every desktop instead, press Win+Tab, right-click the PopNote window and choose **Show this window on all desktops**. See [TESTING.md](TESTING.md) for dated test results and what is still unconfirmed.

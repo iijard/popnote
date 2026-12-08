@@ -983,3 +983,14 @@ Same VM setup and method as the Debian entry above (XWayland, --disable-gpu, tes
 - Native Wayland (Ubuntu, Obsidian forced to --ozone-platform=wayland): the plugin reports the shortcut registered, but the key press did not
   fire it. Electron's global shortcut does not work in native Wayland mode; under the default XWayland mode it works.
 Not tested: Omarchy/Hyprland, a real GPU, always-on-top as seen by each compositor, click-through, auto-hide, per-monitor position, a visible tray.
+
+## 2026-12-08: Hyprland 0.57.2 on the Arch VM (stand-in for Omarchy), Obsidian 1.15.1, PopNote 0.0.13
+
+Not a real Omarchy install: Hyprland was added to the Arch VM above (gdm replaced by a tty1 autologin that starts Hyprland), with software
+rendering (llvmpipe, no 3D in the VM). Omarchy's own Hyprland configuration, waybar and window rules were not present. Obsidian ran under XWayland.
+- Plugin toggle: four toggles gave shown, hidden, shown, hidden with the same window ID.
+- Real shortcut (Ctrl+Alt+P as key presses to the VM): shown, hidden, shown, again with the same window ID.
+- Hyprland tiles the pop-out by default (floating: false), so it splits the screen with the main window and ignores the 420 x 320 size
+  (it was 291 x 317 beside a 596 x 317 main window). Pin on top has no visible effect on a tiled window. A floating window rule for
+  Obsidian pop-outs (Hyprland `windowrule`) is the user's choice and was not tried.
+Not tested: real Omarchy (USB, real GPU), its default window rules, always-on-top and click-through on a floating window, the tray with waybar.
