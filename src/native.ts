@@ -21,6 +21,8 @@ type NativeWindow = {
   hide(): void;
   getNormalBounds(): Rectangle;
   setBounds(bounds: WindowBounds): void;
+  isMaximized?(): boolean;
+  unmaximize?(): void;
   setMinimumSize?(width: number, height: number): void;
   getMinimumSize?(): number[];
   on(event: string, listener: () => void): void;
@@ -85,6 +87,8 @@ const fields = (value: unknown): Record<string, unknown> => value as Record<stri
 export const MINIMUM_WINDOW = { width: 340, height: 160 };
 /** How long a window stays hidden before it is shown again on a new desktop. Under about 60 ms Windows still treats it as on the old one. */
 const REHOME_DELAY_MS = 120;
+/** After a window is un-maximized, some Linux compositors ignore a size request until it has settled. Waiting this long (or for the unmaximize event) avoids that. */
+const UNMAXIMIZE_SETTLE_MS = 400;
 /** After a window is shown, its page keeps reporting not showing for about a second. */
 const SHOWN_SETTLE_MS = 1800;
 /** How long a window must stay out of focus before auto-hide hides it. Long enough for a tray click to land first. */
@@ -342,8 +346,29 @@ export class PopNoteNative {
       const window = this.liveWindow();
       if (!window) return;
       needAll(window, ["setBounds", "getNormalBounds"]);
-      const apply = (value: WindowBounds) => this.change("Restore window bounds", window,
+      const place = (value: WindowBounds) => this.change("Restore window bounds", window,
         () => window.getNormalBounds(), (before) => window.setBounds(before), value);
+      // A new pop-out copies the main window, so it can open maximized (seen on Ubuntu with a maximized main window). A maximized window
+      // ignores a size request, so un-maximize first and apply the size once that has settled.
+      const apply = (value: WindowBounds) => {
+        if (typeof window.isMaximized !== "function" || typeof window.unmaximize !== "function" || !window.isMaximized()) {
+          place(value);
+          return;
+        }
+        const binding = this.binding;
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          this.attempt("Restore window bounds", () => {
+            if (binding !== this.binding || this.liveWindow() !== window || window.isDestroyed()) return;
+            place(value);
+          });
+        };
+        try { window.removeListener("unmaximize", finish); window.on("unmaximize", finish); } catch { /* The timer below covers it. */ }
+        setTimeout(finish, UNMAXIMIZE_SETTLE_MS);
+        window.unmaximize();
+      };
       const width = Math.max(bounds.width, MINIMUM_WINDOW.width);
       const height = Math.max(bounds.height, MINIMUM_WINDOW.height);
       const { x, y } = bounds;

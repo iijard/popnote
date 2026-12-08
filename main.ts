@@ -6,6 +6,8 @@ import { PopNoteWindow } from "./src/window";
 import { WorkspaceCompatibility } from "./src/workspace-compat";
 
 const DEFAULT_SCRATCH = "PopNote scratch.md";
+/** Size of a new window when none is saved. Without it the pop-out copies the main window, which fills the screen when that is maximized. */
+const DEFAULT_WINDOW = { width: 420, height: 320 };
 const MAX_DISPLAYS = 8;
 const CLICK_THROUGH_HINT = "PopNote is click-through, so clicks pass through it. To turn it off, use the tray menu or run the command \"PopNote: Toggle click-through\".";
 
@@ -424,15 +426,16 @@ export default class PopNotePlugin extends Plugin {
    * Where a new window goes. With "remember position per monitor" on, it opens on the monitor the mouse is on, where it was last
    * left on that monitor (or centered there at the last size). Otherwise, or when the host cannot say, it is the last position.
    */
-  private placement(): WindowBounds | undefined {
-    if (!this.bounds || !this.perMonitor) return this.bounds;
+  private placement(): WindowBounds {
+    const last = this.bounds ?? DEFAULT_WINDOW;
+    if (!this.perMonitor) return last;
     const display = this.native?.displayAtCursor();
-    if (!display) return this.bounds;
+    if (!display) return last;
     const saved = this.boundsByDisplay[display.key];
     if (saved) return saved;
     const { workArea } = display;
-    const width = Math.min(this.bounds.width, workArea.width);
-    const height = Math.min(this.bounds.height, workArea.height);
+    const width = Math.min(last.width, workArea.width);
+    const height = Math.min(last.height, workArea.height);
     return { x: Math.round(workArea.x + (workArea.width - width) / 2), y: Math.round(workArea.y + (workArea.height - height) / 2), width, height };
   }
 
@@ -518,8 +521,7 @@ export default class PopNotePlugin extends Plugin {
       if (!this.native.bind(document, allowed)) return;
       this.native.minimumSize();
       this.native.keepOutOfFullScreen();
-      const placement = this.placement();
-      if (placement) this.native.restoreBounds(placement);
+      this.native.restoreBounds(this.placement());
       this.stopWatchingBounds = this.native.watchBounds((bounds) => {
         if (!allowed()) return;
         this.bounds = bounds;

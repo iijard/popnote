@@ -70,6 +70,8 @@ function host(initial = {}, options = {}) {
         ignoreMouse: false, ignoreOptions: undefined,
         setIgnoreMouseEvents(value, opts) { if (options.noClickThrough) throw Error("not supported"); win.ignoreMouse = value; win.ignoreOptions = opts; },
         getNormalBounds: () => win.bounds, setBounds: value => { win.bounds = value; },
+        maximized: Boolean(options.maximized), unmaximizeCalls: 0, isMaximized: () => win.maximized,
+        unmaximize() { win.unmaximizeCalls++; win.maximized = false; },
         pinned: false, isAlwaysOnTop: () => win.pinned, setAlwaysOnTop: value => { win.pinned = value; },
         setOpacity: value => { win.alpha = value; }, getOpacity: () => win.alpha,
         min: [0, 0], getMinimumSize: () => win.min, setMinimumSize: (width, height) => { win.min = [width, height]; },
@@ -941,6 +943,26 @@ test("per-monitor placement opens on the monitor under the mouse, where it was l
   const noScreen = host({ ...saved, perMonitor: true }); await noScreen.plugin.onload();
   noScreen.keys.get(settings.shortcut)(); await settle();
   assert.deepEqual(structuredClone(noScreen.windows[0].bounds), saved.windowBounds, "without display lookup it falls back to the last position");
+});
+
+test("with no saved bounds the window opens at the default size instead of copying the main window", async () => {
+  const h = host({ ...settings, windowBounds: undefined }); await h.plugin.onload();
+  h.keys.get(settings.shortcut)(); await settle();
+  const { width, height } = h.windows[0].bounds;
+  assert.deepEqual({ width, height }, { width: 420, height: 320 });
+});
+
+test("a window that opens maximized is unmaximized first, then given its bounds", async () => {
+  const saved = { ...settings, windowBounds: { x: 100, y: 120, width: 500, height: 450 } };
+  const h = host(saved, { maximized: true }); await h.plugin.onload();
+  h.keys.get(settings.shortcut)(); await settle();
+  const [win] = h.windows;
+  assert.equal(win.unmaximizeCalls, 1, "unmaximized");
+  win.emit("unmaximize"); await settle();
+  assert.deepEqual(structuredClone(win.bounds), saved.windowBounds, "bounds applied after it settles");
+  const timer = host(saved, { maximized: true }); await timer.plugin.onload();
+  timer.keys.get(settings.shortcut)(); await settle(); timer.tick(); await settle();
+  assert.deepEqual(structuredClone(timer.windows[0].bounds), saved.windowBounds, "the timer covers a missing unmaximize event");
 });
 
 test("moving the window to another monitor files its position under that monitor", async () => {
