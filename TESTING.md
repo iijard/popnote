@@ -968,3 +968,18 @@ real 3D). Obsidian ran as an X11 client under XWayland with --disable-gpu, drive
   dialog the results above were repeatable. A window that cannot take focus on GNOME is shown, not hidden, by the shortcut.
 Not tested: native Wayland mode (Obsidian ran under XWayland), a real GPU, always-on-top as seen by the compositor (the window reports pinned,
 GNOME may ignore it), click-through, auto-hide, per-monitor position, other distributions.
+
+## 2026-12-08: Ubuntu 24.04, Fedora Workstation (live) and Arch (GNOME) in VirtualBox, Obsidian 1.15.1, PopNote 0.0.13
+
+Same VM setup and method as the Debian entry above (XWayland, --disable-gpu, tests/live scripts). Omarchy (Hyprland) is not tested yet.
+- Ubuntu 24.04 (GNOME, Wayland): scenario, tray and shortcut checks passed; the real shortcut hid and showed the same window ID.
+- Fedora Workstation (live session, Obsidian run from an extracted archive with --no-sandbox): the same checks passed, with the real shortcut.
+- Arch (installed from the Arch ISO with GNOME, Obsidian from the package): the same checks passed, with the real shortcut. Obsidian's trust
+  prompt chose Restricted Mode on Enter, so the plugin had to be enabled by hand once.
+- Bug found on Ubuntu and fixed: with no saved bounds the pop-out copied the main window, so under a maximized Obsidian it opened full screen and
+  GNOME ignored size requests on a maximized window. Now it opens at 420 x 320 when nothing is saved, and unmaximizes first (waiting for the
+  unmaximize event, or 400 ms) before applying bounds. Re-tested on Ubuntu with a maximized main window and no data.json: the pop-out opened at
+  420 x 320, not maximized. Two unit tests cover it (136 tests pass).
+- Native Wayland (Ubuntu, Obsidian forced to --ozone-platform=wayland): the plugin reports the shortcut registered, but the key press did not
+  fire it. Electron's global shortcut does not work in native Wayland mode; under the default XWayland mode it works.
+Not tested: Omarchy/Hyprland, a real GPU, always-on-top as seen by each compositor, click-through, auto-hide, per-monitor position, a visible tray.
