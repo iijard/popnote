@@ -89,6 +89,8 @@ export const MINIMUM_WINDOW = { width: 340, height: 160 };
 const REHOME_DELAY_MS = 120;
 /** After a window is un-maximized, some Linux compositors ignore a size request until it has settled. Waiting this long (or for the unmaximize event) avoids that. */
 const UNMAXIMIZE_SETTLE_MS = 400;
+// Module level, where "window" is the Obsidian window and not a native one, so popout windows get the right timer.
+const later = (callback: () => void, delay: number): number => window.setTimeout(callback, delay);
 /** After a window is shown, its page keeps reporting not showing for about a second. */
 const SHOWN_SETTLE_MS = 1800;
 /** How long a window must stay out of focus before auto-hide hides it. Long enough for a tray click to land first. */
@@ -366,7 +368,7 @@ export class PopNoteNative {
           });
         };
         try { window.removeListener("unmaximize", finish); window.on("unmaximize", finish); } catch { /* The timer below covers it. */ }
-        setTimeout(finish, UNMAXIMIZE_SETTLE_MS);
+        later(finish, UNMAXIMIZE_SETTLE_MS);
         window.unmaximize();
       };
       const width = Math.max(bounds.width, MINIMUM_WINDOW.width);
